@@ -2,33 +2,33 @@
 
 Has your judge issued an AI standing order? What happens when attorneys use ChatGPT to draft filings?
 
-This is a searchable database of **900+ court orders and opinions on AI use in legal proceedings**, from May 2023 to present. Search by judge, state, court, order type, or outcome — with free links to original sources on CourtListener, and self-hosted PDFs of the primary documents where archived. No Westlaw or Lexis required.
+This is a searchable database of **1,400+ court orders and opinions on AI use in legal proceedings**, from May 2023 to present. Search by judge, state, court, order type, or outcome — with free links to original sources on CourtListener, and self-hosted PDFs of the primary documents where archived. No Westlaw or Lexis required.
 
-**[Search the database →](https://legalhack.io/explorer)** | **[Charts & trends →](https://legalhack.io/data/charts)** | Companion to the [LegalRealist AI Landscape](https://legalrealist.ai) series ([analysis post](https://legalrealist.ai/posts/31-ai-court-orders-explorer/))
+**[Search the database →](https://legalhack.io/explorer)** | **[Agent Skill →](https://legalhack.io/skill/)** | **[Charts & trends →](https://legalhack.io/data/charts)** | Companion to the [LegalRealist AI Landscape](https://legalrealist.ai) series ([analysis post](https://legalrealist.ai/posts/31-ai-court-orders-explorer/))
 
 ![The explorer: a search bar over 929 court orders, headline counts (171 standing orders, 62 jurisdictions, 293 warnings, 399 sanctions), filters by order type/state/disclosure, and a scrollable list of orders with judge, court, and consequence](assets/explorer.png)
 
 ## What's in the data
 
-**929 entries** across **62 jurisdictions** (May 2023 – May 2026):
+**1,447 entries** across **66 jurisdictions** (May 2023 – Nov 2026):
 
 | Type | Count |
 |------|-------|
-| Judicial Opinions | 754 |
-| Standing Orders | 108 |
+| Judicial Opinions | 1,231 |
+| Standing Orders | 141 |
+| Local Rules | 36 |
 | Administrative Orders | 35 |
-| Local Rules | 28 |
 | Practice Directions | 4 |
 
 **Outcomes tracked:**
 
 | Consequence | Count |
 |-------------|-------|
-| Sanctions on attorney | 297 |
-| Warning issued | 293 |
-| Sanctions on party | 102 |
+| Warning issued | 512 |
+| Sanctions on attorney | 386 |
+| Sanctions on party | 177 |
 
-Each entry includes judge name, court, state, date, order type, AI type (generative AI vs other), who it applies to, a plain-English summary, disclosure/verification requirements, consequence, a source link, and — for 517 entries — a self-hosted PDF of the primary document.
+Each entry includes judge name, court, state, date, order type, AI type (generative AI vs other), who it applies to, a plain-English summary, disclosure/verification requirements, consequence, a source link, and — for 631 entries — a self-hosted PDF of the primary document.
 
 [**Charts & trends**](https://legalhack.io/data/charts) plots the dataset over time — cumulative standing orders vs. judicial opinions, and the sharp recent rise in AI-related sanctions and warnings:
 
@@ -57,9 +57,11 @@ python3 scripts/orders_cli.py bar California
 
 Commands: `search`, `list`, `get`, `facets` (distinct values + counts), `stats`, `pdf`, `bar`. Filters (`--judge`, `--court`, `--state`, `--type`, `--consequence`, `--requires`, date range, `--has-pdf`, `--pending`/`--final`, `--ai-tool`, …) apply to `search`, `list`, and `facets` — so `facets` produces filtered cross-tabs like sanctions-by-court. `--requires <key>` queries the per-record requirements (`disclose`, `certify_if_ai`, `verify`, `prohibited`, …). `--pending`/`--final` separate proposed sanctions (show-cause orders, R&Rs, deferred rulings) from imposed ones. `--ai-tool` filters by the specific AI product named in the order (ChatGPT, Claude, Gemini, Copilot, …). Litigation records carry a stable `slug` — `get <slug>` resolves it.
 
-## Claude skill
+## Agent skill (Claude Code, Codex, Cursor, Antigravity)
 
-[`ai-court-orders`](skills/ai-court-orders/SKILL.md) is a [Claude Code](https://claude.com/claude-code) skill that wraps the CLI above, so you can ask questions in plain English instead of remembering flags — *"what AI rules does the D.D.C. have?"*, *"which courts sanction attorneys most for AI misuse?"*, *"does Judge Wang have an AI standing order?"*. Claude translates the request into the right query, parses the JSON, and answers with source links and PDFs.
+For the fastest zero-setup option across any coding agent, point your agent to **[legalhack.io/skill/](https://legalhack.io/skill/)** (or raw **[`SKILL.md`](https://legalhack.io/SKILL.md)**), which queries the live JSON directly from `https://legalhack.io/data/explorer_data.json` and `https://legalhack.io/data/bar_opinions.json`.
+
+For the bundled CLI skill in this repo, [`ai-court-orders`](skills/ai-court-orders/SKILL.md) wraps `scripts/orders_cli.py`, so you can ask questions in plain English instead of remembering flags — *"what AI rules does the D.D.C. have?"*, *"which courts sanction attorneys most for AI misuse?"*, *"does Judge Wang have an AI standing order?"*. Claude translates the request into the right query, parses the JSON, and answers with source links and PDFs.
 
 **Install (one line):**
 
@@ -107,14 +109,15 @@ This project fills that gap: a free, searchable, regularly updated database with
 ## Updating the data
 
 ```bash
-export OPENROUTER_API_KEY="…"   # required: AI conversion of new entries
-export CL_API_KEY="…"           # optional: CourtListener link replacement
+export OPENROUTER_API_KEY="…"                                  # optional: AI conversion (falls back to regex if unset)
+export OPENROUTER_MODEL="deepseek/deepseek-v4.1-flash-1214"    # default OpenRouter ZDR model
+export CL_API_KEY="…"                                          # optional: CourtListener link replacement
 
-python3 scripts/update.py             # incremental: fetch new entries, swap Lexis→CL links
+python3 scripts/update.py             # incremental: fetch new entries, merge LAG/RAILS, refresh bar opinions
 python3 scripts/update.py --backfill  # one-time: replace Lexis links across all existing entries
 ```
 
-The pipeline is incremental — it appends new entries without regenerating existing records. New entries are fetched from the R&G Sitecore API, deduplicated, converted to the explorer schema via OpenRouter AI (with regex fallback), and written to `data/processed/explorer_data.json`.
+The pipeline is incremental — it appends new entries without regenerating existing records. New entries are fetched from the R&G Sitecore API and LegalAIGovernance, deduplicated, converted in parallel via OpenRouter AI (with regex fallback), schema-validated, and written to `data/processed/explorer_data.json` and `charts/data/explorer_data.json` (copy into `charts/dist/data/` before pushing to deploy).
 
 ## Output files
 
