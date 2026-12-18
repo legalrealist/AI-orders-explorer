@@ -35,7 +35,7 @@ RG_API = 'https://www.ropesgray.com/sitecore/api/CourtOrder/search'
 LAG_BASE = 'https://legalaigovernance.com/data'
 CL_API_KEY = os.environ.get('CL_API_KEY', '')
 OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
-OPENROUTER_MODEL = os.environ.get('OPENROUTER_MODEL', 'deepseek/deepseek-v4-flash')
+OPENROUTER_MODEL = os.environ.get('OPENROUTER_MODEL', 'deepseek/deepseek-v4.1-flash-1214')
 
 # Local cleanup + ingestion modules.
 sys.path.insert(0, SCRIPT_DIR)
@@ -597,34 +597,52 @@ def main():
             print('  OPENROUTER_API_KEY not set — using regex fallback')
 
         next_id = max((e.get('id', 0) for e in existing), default=-1) + 1
-        for i, item in enumerate(new_rg):
-            name_hint = item.get('linkToCourtOrder', {}).get('text', '')[:50]
-            try:
-                if use_ai:
-                    entry = ai_convert_entry(item, next_id)
+        if use_ai:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            def _convert_one(idx_item):
+                i, item = idx_item
+                cid = next_id + i
+                name_hint = item.get('linkToCourtOrder', {}).get('text', '')[:50]
+                try:
+                    entry = ai_convert_entry(item, cid)
                     ok, errs = validate_entry(entry)
                     if not ok:
-                        print(f'  WARN: AI output invalid ({", ".join(errs)}), using fallback')
-                        entry = fallback_convert_entry(item, next_id)
-                    print(f'  + [{i+1}/{len(new_rg)}] {entry.get("date","")}  {entry.get("name","")[:55]}')
-                else:
-                    entry = fallback_convert_entry(item, next_id)
-                    print(f'  + [{i+1}/{len(new_rg)}] {entry.get("date","")}  {entry.get("name","")[:55]}')
-                entry['_rg_id'] = item.get('id')
-                new_entries.append(entry)
-                next_id += 1
-                if use_ai and i < len(new_rg) - 1:
-                    time.sleep(0.5)
-            except Exception as e:
-                print(f'  WARN: AI failed for {name_hint}: {e}')
+                        print(f'  WARN: [{i+1}/{len(new_rg)}] AI output invalid ({", ".join(errs)}), using fallback', flush=True)
+                        entry = fallback_convert_entry(item, cid)
+                    else:
+                        print(f'  + [{i+1}/{len(new_rg)}] {entry.get("date","")}  {entry.get("name","")[:55]}', flush=True)
+                    entry['_rg_id'] = item.get('id')
+                    return i, entry
+                except Exception as e:
+                    print(f'  WARN: [{i+1}/{len(new_rg)}] AI failed for {name_hint}: {e}', flush=True)
+                    try:
+                        entry = fallback_convert_entry(item, cid)
+                        entry['_rg_id'] = item.get('id')
+                        print(f'    fallback OK: {entry.get("name","")[:55]}', flush=True)
+                        return i, entry
+                    except Exception as e2:
+                        print(f'    fallback also failed: {e2}', flush=True)
+                        return i, None
+
+            results = {}
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                futs = [pool.submit(_convert_one, pair) for pair in enumerate(new_rg)]
+                for fut in as_completed(futs):
+                    i, entry = fut.result()
+                    if entry is not None:
+                        results[i] = entry
+            for i in sorted(results):
+                new_entries.append(results[i])
+        else:
+            for i, item in enumerate(new_rg):
                 try:
                     entry = fallback_convert_entry(item, next_id)
+                    print(f'  + [{i+1}/{len(new_rg)}] {entry.get("date","")}  {entry.get("name","")[:55]}')
                     entry['_rg_id'] = item.get('id')
                     new_entries.append(entry)
                     next_id += 1
-                    print(f'    fallback OK: {entry.get("name","")[:55]}')
                 except Exception as e2:
-                    print(f'    fallback also failed: {e2}')
+                    print(f'    fallback failed: {e2}')
 
         # 4b. Replace Lexis links with CourtListener
         if new_entries:
